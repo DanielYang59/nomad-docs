@@ -3,26 +3,77 @@ name: Deploy MkDocs Site
 on:
   push:
     branches: ["main", "develop"]
+    tags: ["v*"]
 
 env:
   UV_VERSION: 0.6
   PYTHON_VERSION: 3.12
 
+# main/develop/tag pushes all write to the gh-pages branch, so serialize them.
+concurrency:
+  group: deploy-docs
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write  # required to push the built site to the gh-pages branch
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
+
+      # mike deploys into the gh-pages branch; make it available even in a shallow clone.
+      # (|| true: on a very first deploy the branch may not exist yet, mike will create it.)
+      - name: Fetch gh-pages branch
+        run: |
+          git fetch origin gh-pages --depth=1 || true
+
+      # mike commits to gh-pages, so it needs a git identity.
+      - name: Configure git for mike
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
         with:
           version: ${{ env.UV_VERSION }}
 
-      - name: Build and Deploy
+      # Stable docs from the main branch, e.g. version "1.4.3" from pyproject.toml,
+      # exposed under the stable alias and set as the default landing page.
+      - name: Deploy stable (main)
+        if: github.ref == 'refs/heads/main'
+        run: |
+          VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          echo "Deploying stable docs as version: ${VERSION}"
+          uv run \
+            --with mike \
+            --with 'nomad-lab[dev,infrastructure] @ https://gitlab.mpcdf.mpg.de/nomad-lab/nomad-FAIR.git' \
+            mike deploy "${VERSION}" stable --update-aliases --push
+          uv run \
+            --with mike \
+            --with 'nomad-lab[dev,infrastructure] @ https://gitlab.mpcdf.mpg.de/nomad-lab/nomad-FAIR.git' \
+            mike set-default stable --push
+
+      # Development docs from the develop branch. mike treats non-numeric
+      # versions as "development versions" and sorts them above stable in the selector.
+      - name: Deploy develop
+        if: github.ref == 'refs/heads/develop'
         run: |
           uv run \
+            --with mike \
             --with 'nomad-lab[dev,infrastructure] @ https://gitlab.mpcdf.mpg.de/nomad-lab/nomad-FAIR.git' \
-            mkdocs gh-deploy --force --remote-branch gh-pages
+            mike deploy develop --push
+
+      # Tagged releases (v1.4.3) become selectable versions (1.4.3).
+      - name: Deploy release tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          VERSION=${GITHUB_REF_NAME#v}
+          echo "Deploying release docs as version: ${VERSION}"
+          uv run \
+            --with mike \
+            --with 'nomad-lab[dev,infrastructure] @ https://gitlab.mpcdf.mpg.de/nomad-lab/nomad-FAIR.git' \
+            mike deploy "${VERSION}" --push
