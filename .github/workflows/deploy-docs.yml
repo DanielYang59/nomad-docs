@@ -41,16 +41,16 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
 
-      # Stable docs from the main branch, e.g. version "1.4.3" from pyproject.toml,
-      # exposed under the stable alias and set as the default landing page.
+      # Stable docs from the main branch, deployed as a real "stable" version
+      # (its own directory, updated on every main push) and set as the default
+      # landing page. --update-aliases promotes a pre-existing alias of the same
+      # name (from the earlier alias-based layout) into a real version.
       - name: Deploy stable (main)
         if: github.ref == 'refs/heads/main'
         run: |
-          VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
-          echo "Deploying stable docs as version: ${VERSION}"
           uv run \
             --with 'nomad-lab[dev,infrastructure] @ https://gitlab.mpcdf.mpg.de/nomad-lab/nomad-FAIR.git' \
-            mike deploy "${VERSION}" stable --update-aliases --push
+            mike deploy stable --update-aliases --push
           uv run \
             --with 'nomad-lab[dev,infrastructure] @ https://gitlab.mpcdf.mpg.de/nomad-lab/nomad-FAIR.git' \
             mike set-default stable --push
