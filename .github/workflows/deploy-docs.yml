@@ -41,19 +41,22 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
 
-      # Stable docs from the main branch, deployed as a real "stable" version
-      # (its own directory, updated on every main push) and set as the default
-      # landing page. --update-aliases promotes a pre-existing alias of the same
-      # name (from the earlier alias-based layout) into a real version.
-      - name: Deploy stable (main)
+      # Docs from the main branch, deployed as a real "main" version (its own
+      # directory, updated on every main push) and set as the default landing
+      # page. The delete is a one-time migration for the fork test, removing the
+      # earlier alias-based "stable" version; drop it for a fresh repo.
+      - name: Deploy main
         if: github.ref == 'refs/heads/main'
         run: |
           uv run \
             --with 'nomad-lab[dev,infrastructure] @ https://gitlab.mpcdf.mpg.de/nomad-lab/nomad-FAIR.git' \
-            mike deploy stable --update-aliases --push
+            mike delete stable --push || true
           uv run \
             --with 'nomad-lab[dev,infrastructure] @ https://gitlab.mpcdf.mpg.de/nomad-lab/nomad-FAIR.git' \
-            mike set-default stable --push
+            mike deploy main --push
+          uv run \
+            --with 'nomad-lab[dev,infrastructure] @ https://gitlab.mpcdf.mpg.de/nomad-lab/nomad-FAIR.git' \
+            mike set-default main --push
 
       # Development docs from the develop branch. mike treats non-numeric
       # versions as "development versions" and sorts them above stable in the selector.
